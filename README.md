@@ -56,17 +56,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Required: the check compares against the merge base.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
       - run: npm ci
 
-      - uses: chandanritvik/revert-proof@v0.1.0
+      - uses: chandanritvik/revert-proof@v0.2.1
         with:
           test-command: npm test
           # fail-on: uncovered
@@ -90,7 +90,7 @@ The report is written to the job summary. Nothing is posted to the PR.
 
 | Output | Values |
 |---|---|
-| `verdict` | One of the six above. |
+| `verdict` | One of the seven above. |
 | `evidence` | `named`, `summary` or `none`. |
 | `tests-depend-on-change` | `true` only for `COVERED`. |
 
@@ -161,7 +161,7 @@ bash tests/formats.sh  # failure-count parsers, 9 checks
 
 ## Status and maintenance
 
-Maintained by one person, with no SLA. Pin an exact tag (`v0.1.0`); there is no moving `v1` yet, because a moving major tag promises interface stability that a tool this young has not earned. If it stops being maintained it will be archived with a notice rather than left to rot, because an action referenced from someone else's workflow is a supply-chain dependency.
+Maintained by one person, with no SLA. Pin an exact tag (currently `v0.2.1`); there is no moving `v1` yet, because a moving major tag promises interface stability that a tool this young has not earned. If it stops being maintained it will be archived with a notice rather than left to rot, because an action referenced from someone else's workflow is a supply-chain dependency.
 
 ## Licence
 
