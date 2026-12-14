@@ -50,7 +50,7 @@ run() { # dir base command [extra env...]
   ( cd "$d" && env INPUT_BASE_SHA="$b" INPUT_TEST_COMMAND="$c" "$@" bash "$script" )
 }
 
-unittest_cmd='python3 -m unittest discover -s tests -t . -q'
+unittest_cmd='PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -t . -q'
 
 # ------------------------------------------------------------ 1. covered
 d=$(newrepo covered)
@@ -159,6 +159,42 @@ printf 'scratch\n' > "$d/scratch.txt"
 printf 'x = 2\n\n# uncommitted edit\n' > "$d/src/x.py"
 run "$d" "$base" "$unittest_cmd" >/dev/null 2>&1
 if [ $? -eq 2 ]; then pass "dirty: refuses to rewrite an unclean tree"; else fail "dirty: refuses to rewrite an unclean tree"; fi
+
+# ------------------------------------------------------------ 9. generic fixture
+# A changed fixture named test/index.json must not make the word "index"
+# appearing anywhere in the log count as proof. This mirrors data-driven
+# suites (HTML tables, snapshot files) where the runner prints case names.
+d=$(newrepo generic)
+mkdir -p "$d/src" "$d/test"
+cat > "$d/src/mathx.py" <<'PY'
+def add(a, b):
+    return a - b
+PY
+cat > "$d/run_cases.py" <<'PY'
+import json
+import sys
+
+from src.mathx import add
+
+cases = json.load(open("test/index.json"))
+cases = cases if isinstance(cases, list) else [cases]
+for case in cases:
+    if add(case["a"], case["b"]) != case["want"]:
+        print("FAIL: %s" % case["name"])
+        sys.exit(1)
+PY
+commit "$d" "buggy add, with a case runner"
+base=$(sha "$d")
+cat > "$d/src/mathx.py" <<'PY'
+def add(a, b):
+    return a + b
+PY
+cat > "$d/test/index.json" <<'JSON'
+{"name": "index case", "a": 2, "b": 3, "want": 5}
+JSON
+commit "$d" "fix, plus a generically named fixture"
+out=$(run "$d" "$base" 'PYTHONDONTWRITEBYTECODE=1 python3 run_cases.py')
+expect "generic: a common fixture name is not treated as proof" "UNVERIFIED" "$out"
 
 # ------------------------------------------------------------ summary
 printf '\n%d passed, %d failed\n' "$ok" "$bad"

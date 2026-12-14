@@ -193,8 +193,17 @@ else
       while IFS= read -r p; do
         [ -z "$p" ] && continue
         b=$(basename "$p")
-        tokens="$tokens${b%.*}
+        stem=$(printf '%s' "${b%.*}" | tr '[:upper:]' '[:lower:]')
+        # The full path is distinctive enough to match on. The bare stem is
+        # not, unless it is long and not a generic file name: matching "index"
+        # or "utils" anywhere in a test log would be a false COVERED.
+        tokens="$tokens$p
 "
+        case $stem in
+          index|main|test|tests|spec|utils|util|helper|helpers|data|cases|fixtures|setup|init|app|core|base|common) ;;
+          *) [ ${#stem} -ge 6 ] && tokens="$tokens$stem
+" ;;
+        esac
       done <<< "$test_list"
 
       if printf '%s' "$tokens" | grep -v '^$' | grep -Fq -f - "$log_without"; then

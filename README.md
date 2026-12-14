@@ -88,12 +88,21 @@ The check rewrites tracked source files in the working tree for the duration of 
 
 Because it mutates the working tree while running, do not run it concurrently with other steps that read those files. Run it as its own job or after everything else in a job.
 
+## Validation
+
+- **Fixture harness:** `tests/run.sh` covers all six verdicts, both `fail-on` modes, the side notes, the restore guarantee, the dirty-tree refusal, and the generic-filename guard. 18 checks.
+- **A real pull request:** a fix whose suite is data-driven (`test/index.html` case table). With the change: 318 tests pass. Source reverted: 4 fail. Verdict: `UNVERIFIED`, because the runner prints case names and not the changed file. That is the correct answer — a human still has to read it — and it is the reason this tool reports instead of blocking.
+
 ## Known limits
 
 - **Test file detection is heuristic** (path patterns for the common ecosystems). Override with `test-paths` if your layout is unusual.
 - **Renames** are reported by their new path only, so the old path is not reverted. Rare in small fixes.
 - **Fixture-driven suites** (data tables, snapshot files, JSON case lists) often produce `UNVERIFIED` rather than `COVERED`, because the test runner reports the case, not the file that contains it. The verdict stays honest; you just have to look.
 - **`fetch-depth: 0` is required** for the merge-base comparison to be meaningful.
+- **Cached compiled artifacts can lie.** Python bytecode, cached bundles and stale build output are not invalidated by rewriting the source. In testing, a same-length edit (`a + b` → `a - b`) made Python reuse its `.pyc` and report `UNCOVERED` for a test that does fail. Use `build-command` to clear or rebuild them; for Python, `PYTHONDONTWRITEBYTECODE=1` in the test command is enough:
+  ```yaml
+  test-command: PYTHONDONTWRITEBYTECODE=1 pytest -q
+  ```
 - **One test command per run.** A monorepo that needs per-package commands needs either `working-directory` per job or a wrapper script.
 
 ## Development
@@ -102,7 +111,7 @@ Because it mutates the working tree while running, do not run it concurrently wi
 bash tests/run.sh
 ```
 
-Creates throwaway repositories in a temp directory and asserts every verdict, both `fail-on` modes, the lockfile/version notes, the restore guarantee, and the dirty-tree refusal. 17 checks. Shell code is written for bash 3.2 so it also runs on a stock macOS shell.
+Creates throwaway repositories in a temp directory and asserts every verdict, both `fail-on` modes, the lockfile/version notes, the restore guarantee, and the dirty-tree refusal. 18 checks. Shell code is written for bash 3.2 so it also runs on a stock macOS shell.
 
 ## Licence
 
