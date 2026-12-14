@@ -64,6 +64,7 @@ commit "$d" "fix add and cover it"
 out=$(run "$d" "$base" "$unittest_cmd")
 expect "covered: verdict is COVERED" "COVERED" "$out"
 expect "covered: names the reverted run" "suite with change reverted | exit" "$out"
+expect "covered: evidence is the named file" "evidence | named" "$out"
 expect_clean "covered: working tree restored" "$d"
 
 # ------------------------------------------------------------ 2. uncovered
@@ -195,6 +196,52 @@ JSON
 commit "$d" "fix, plus a generically named fixture"
 out=$(run "$d" "$base" 'PYTHONDONTWRITEBYTECODE=1 python3 run_cases.py')
 expect "generic: a common fixture name is not treated as proof" "UNVERIFIED" "$out"
+
+# ------------------------------------------------------------ 10. summary counts
+# The case that matters for fixture-driven suites: the changed file is a data
+# table, the runner prints only counts, and the tests still demonstrably depend
+# on the change. Evidence should be labelled "summary", not "named".
+d=$(newrepo tap)
+mkdir -p "$d/src" "$d/test"
+cat > "$d/src/mathx.py" <<'PY'
+def add(a, b):
+    return a - b
+PY
+cat > "$d/run_cases.py" <<'PY'
+import json
+import sys
+
+from src.mathx import add
+
+cases = json.load(open("test/cases.json"))
+passed = failed = 0
+for case in cases:
+    if add(case["a"], case["b"]) == case["want"]:
+        passed += 1
+        print("ok %d %s" % (passed + failed, case["name"]))
+    else:
+        failed += 1
+        print("not ok %d %s" % (passed + failed, case["name"]))
+print("1..%d" % (passed + failed))
+print("# pass  %d" % passed)
+print("# fail  %d" % failed)
+sys.exit(1 if failed else 0)
+PY
+commit "$d" "buggy add, with a TAP-style runner"
+base=$(sha "$d")
+cat > "$d/src/mathx.py" <<'PY'
+def add(a, b):
+    return a + b
+PY
+cat > "$d/test/cases.json" <<'JSON'
+[{"name": "add three", "a": 2, "b": 3, "want": 5}]
+JSON
+commit "$d" "fix, plus a data-table fixture"
+out=$(run "$d" "$base" 'PYTHONDONTWRITEBYTECODE=1 python3 run_cases.py')
+expect "summary: fixture change proven by the failure count" "COVERED" "$out"
+expect "summary: evidence is labelled as a summary" "evidence | summary" "$out"
+expect "summary: reports the failure count" "failures after revert | 1 of 1" "$out"
+expect_clean "summary: working tree restored" "$d"
 
 # ------------------------------------------------------------ summary
 printf '\n%d passed, %d failed\n' "$ok" "$bad"

@@ -12,14 +12,26 @@ It is a small, readable shell script. You can read the whole thing in a couple o
 
 | Verdict | Meaning |
 |---|---|
-| `COVERED` | The suite fails after the source is reverted, and the failure names the changed tests. |
+| `COVERED` | The suite fails after the source is reverted. See *Evidence* for how strong that claim is. |
 | `UNCOVERED` | The suite still passes after reverting. The new tests do not exercise the change. |
 | `NO_TESTS` | Source changed, no test added or changed. |
 | `BROKEN` | The suite fails *with* the change, so there is no passing baseline to compare against. |
-| `UNVERIFIED` | The reverted run failed, but not visibly in the changed tests. Usually a build or import error. Worth a human look, not proof. |
+| `UNVERIFIED` | The reverted run failed without naming the changed tests or reporting a failure count. Usually a build or import error. Worth a human look, not proof. |
 | `SKIP` | No source changed: docs, manifests, lockfiles only. |
 
 `UNVERIFIED` exists because a build error also exits non-zero. Treating that as proof is how tools manufacture false confidence; this one refuses to.
+
+## Evidence
+
+`COVERED` is reported with the kind of evidence behind it, because two very different signals can justify the same verdict:
+
+| `evidence` | What was seen | Strength |
+|---|---|---|
+| `named` | The failing output contains the path, or a distinctive name, of a test file the PR changed. | Strongest. The exact test that broke is identifiable. |
+| `summary` | The runner reports a failure count that was zero before the revert and non-zero after it. Case tables and snapshots usually only offer this. | Good. Proves tests ran and failed *because* of the revert, but does not name which. |
+| `none` | Neither. | Not proof. Reported as `UNVERIFIED`. |
+
+Summary counts are read from TAP (`# pass` / `# fail`), Jest and Vitest (`Tests:`), pytest, unittest, Mocha, Go test and RSpec. An unrecognised runner degrades to `UNVERIFIED` rather than guessing.
 
 ## Usage
 
@@ -69,6 +81,7 @@ The report is written to the job summary. Nothing is posted to the PR.
 | Output | Values |
 |---|---|
 | `verdict` | One of the six above. |
+| `evidence` | `named`, `summary` or `none`. |
 | `tests-depend-on-change` | `true` only for `COVERED`. |
 
 ## What it deliberately does not do
@@ -90,14 +103,34 @@ Because it mutates the working tree while running, do not run it concurrently wi
 
 ## Validation
 
-- **Fixture harness:** `tests/run.sh` covers all six verdicts, both `fail-on` modes, the side notes, the restore guarantee, the dirty-tree refusal, and the generic-filename guard. 18 checks.
-- **A real pull request:** a fix whose suite is data-driven (`test/index.html` case table). With the change: 318 tests pass. Source reverted: 4 fail. Verdict: `UNVERIFIED`, because the runner prints case names and not the changed file. That is the correct answer — a human still has to read it — and it is the reason this tool reports instead of blocking.
+- **Fixture harness:** `tests/run.sh` — 23 checks covering every verdict, both `fail-on` modes, the side notes, the restore guarantee, the dirty-tree refusal, the generic-filename guard, and a fixture-driven suite verified by counts alone.
+- **Parser harness:** `tests/formats.sh` — 9 checks over the failure-count formats of TAP, pytest, Jest, unittest, Mocha, Go test and RSpec, plus build-error and unrecognised output.
+- **Both run in CI** on Linux and macOS, which is also the portability check: macOS ships bash 3.2, so it exercises the older shell target.
+- **A real pull request:** a fix whose suite is data-driven (an HTML case table). With the change: 318 tests pass. Source reverted: 4 fail. Verdict `COVERED`, evidence `summary`, reported as `4 of 318`. Before the count parser existed, the same run produced `UNVERIFIED` — the runner prints case names, not the changed file.
+
+A sample report:
+
+```
+### fails-without-fix
+
+**COVERED** — the suite reports failing tests after the source change is reverted
+
+| |
+|---|---|
+| source changed | 1 file |
+| tests changed | 1 file |
+| suite with change | exit 0 |
+| suite with change reverted | exit 1 |
+| evidence | summary |
+| failures after revert | 4 of 318 |
+```
 
 ## Known limits
 
 - **Test file detection is heuristic** (path patterns for the common ecosystems). Override with `test-paths` if your layout is unusual.
 - **Renames** are reported by their new path only, so the old path is not reverted. Rare in small fixes.
-- **Fixture-driven suites** (data tables, snapshot files, JSON case lists) often produce `UNVERIFIED` rather than `COVERED`, because the test runner reports the case, not the file that contains it. The verdict stays honest; you just have to look.
+- **Count parsing covers common formats only.** A runner with an unusual summary reports no counts, so a fixture-driven suite there degrades to `UNVERIFIED` instead of `COVERED`. That is the intended failure direction.
+- **Counts can be polluted by flakiness.** A test that fails intermittently after the revert looks identical to one that fails because of it. Re-run once before believing an unexpected `COVERED`.
 - **`fetch-depth: 0` is required** for the merge-base comparison to be meaningful.
 - **Cached compiled artifacts can lie.** Python bytecode, cached bundles and stale build output are not invalidated by rewriting the source. In testing, a same-length edit (`a + b` → `a - b`) made Python reuse its `.pyc` and report `UNCOVERED` for a test that does fail. Use `build-command` to clear or rebuild them; for Python, `PYTHONDONTWRITEBYTECODE=1` in the test command is enough:
   ```yaml
@@ -108,10 +141,11 @@ Because it mutates the working tree while running, do not run it concurrently wi
 ## Development
 
 ```bash
-bash tests/run.sh
+bash tests/run.sh      # verdict logic, end to end, 23 checks
+bash tests/formats.sh  # failure-count parsers, 9 checks
 ```
 
-Creates throwaway repositories in a temp directory and asserts every verdict, both `fail-on` modes, the lockfile/version notes, the restore guarantee, and the dirty-tree refusal. 18 checks. Shell code is written for bash 3.2 so it also runs on a stock macOS shell.
+`tests/run.sh` creates throwaway repositories in a temp directory. `tests/formats.sh` feeds sample logs straight to `scripts/counts.sh`, so the summary formats can be covered without a fake repository each. Shell code is written for bash 3.2 and CI runs it on macOS as well as Linux.
 
 ## Status and maintenance
 

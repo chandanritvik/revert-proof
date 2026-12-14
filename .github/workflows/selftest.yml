@@ -1,0 +1,26 @@
+name: selftest
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # macOS ships bash 3.2, which is the oldest shell the scripts target;
+    # running there as well is the portability check.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verdict logic, end to end
+        run: bash tests/run.sh
+
+      - name: Failure-count parsers
+        run: bash tests/formats.sh

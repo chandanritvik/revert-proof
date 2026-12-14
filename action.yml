@@ -35,6 +35,9 @@ outputs:
   verdict:
     description: COVERED, UNCOVERED, NO_TESTS, BROKEN, UNVERIFIED or SKIP.
     value: ${{ steps.check.outputs.verdict }}
+  evidence:
+    description: What justified a COVERED verdict — named, summary, or none.
+    value: ${{ steps.check.outputs.evidence }}
   tests-depend-on-change:
     description: "true only when the verdict is COVERED."
     value: ${{ steps.check.outputs.tests-depend-on-change }}

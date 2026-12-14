@@ -26,6 +26,9 @@ set -uo pipefail
 err()  { printf '::error::%s\n' "$*" >&2; }
 warn() { printf '::warning::%s\n' "$*" >&2; }
 
+script_dir=$(cd "$(dirname "$0")" && pwd)
+. "$script_dir/counts.sh"
+
 base=${INPUT_BASE_SHA:-}
 test_command=${INPUT_TEST_COMMAND:-}
 build_command=${INPUT_BUILD_COMMAND:-}
@@ -148,21 +151,42 @@ trap cleanup EXIT
 # ---------------------------------------------------------------- run
 # Echoes the exit status of the suite. Build first when one is configured:
 # a stale artifact makes a correct result look wrong in either direction.
+RUN_RC=0
+RUN_PHASE=ok   # ok | build | tests
+
+# Sets RUN_RC and RUN_PHASE instead of echoing, so a build failure is
+# distinguishable from a test failure. That distinction is the difference
+# between "the tests exercise the change" and "nothing even compiled".
 run_suite() {
-  local log=$1 rc=0
+  local log=$1
+  RUN_RC=0
+  RUN_PHASE=ok
   if [ -n "$build_command" ]; then
-    ( cd "$run_dir" && eval "$build_command" ) >"$log" 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ]; then echo "$rc"; return 0; fi
+    if ! ( cd "$run_dir" && eval "$build_command" ) >"$log" 2>&1; then
+      RUN_PHASE=build
+      RUN_RC=1
+      return 0
+    fi
   fi
-  ( cd "$run_dir" && eval "$test_command" ) >>"$log" 2>&1 || rc=$?
-  echo "$rc"
+  if ! ( cd "$run_dir" && eval "$test_command" ) >>"$log" 2>&1; then
+    RUN_PHASE=tests
+    RUN_RC=1
+    return 0
+  fi
 }
 
 # ---------------------------------------------------------------- verdict
 verdict=SKIP
 detail="no test or source files changed"
+evidence=none
 with_rc=-1
 without_rc=-1
+with_phase=-
+without_phase=-
+with_pass=""
+with_fail=""
+without_pass=""
+without_fail=""
 
 if [ "$n_test" -eq 0 ] && [ "$n_src" -eq 0 ]; then
   verdict=SKIP
@@ -174,21 +198,38 @@ elif [ "$n_src" -eq 0 ]; then
   verdict=SKIP
   detail="tests changed but no source changed"
 else
-  with_rc=$(run_suite "$log_with")
+  run_suite "$log_with"
+  with_rc=$RUN_RC
+  with_phase=$RUN_PHASE
+  parse_counts "$log_with"
+  with_pass=$C_PASS
+  with_fail=$C_FAIL
+
   if [ "$with_rc" -ne 0 ]; then
     verdict=BROKEN
-    detail="the suite fails with the change applied, so there is no passing baseline to compare against"
+    if [ "$with_phase" = build ]; then
+      detail="the build fails with the change applied, so there is no passing baseline"
+    else
+      detail="the suite fails with the change applied, so there is no passing baseline"
+    fi
   else
     revert_sources
-    without_rc=$(run_suite "$log_without")
+    run_suite "$log_without"
+    without_rc=$RUN_RC
+    without_phase=$RUN_PHASE
     restore_sources
+    parse_counts "$log_without"
+    without_pass=$C_PASS
+    without_fail=$C_FAIL
 
     if [ "$without_rc" -eq 0 ]; then
       verdict=UNCOVERED
       detail="the suite still passes with the source change reverted: the new tests do not exercise it"
+    elif [ "$without_phase" = build ]; then
+      verdict=UNVERIFIED
+      detail="the build fails once the change is reverted, so the tests never ran; a build error is not proof"
     else
-      # A failure is only evidence if it happens *in the changed tests*.
-      # A build error or an import error also fails, and proves nothing.
+      # Strongest evidence: the failure names the test file the PR changed.
       tokens=""
       while IFS= read -r p; do
         [ -z "$p" ] && continue
@@ -207,11 +248,21 @@ else
       done <<< "$test_list"
 
       if printf '%s' "$tokens" | grep -v '^$' | grep -Fq -f - "$log_without"; then
+        evidence=named
         verdict=COVERED
         detail="the suite fails when the source change is reverted, and the failure names the changed tests"
+      elif [ -n "$without_fail" ] && [ "$without_fail" -gt 0 ] \
+        && { [ -z "$with_fail" ] || [ "$with_fail" -eq 0 ]; }; then
+        # Fixture-driven suites report counts, not file names. Tests ran and
+        # failed after the revert, and none failed before it, which is what the
+        # check is asking. Weaker than a named file, so it is labelled.
+        evidence=summary
+        verdict=COVERED
+        detail="the suite reports failing tests after the source change is reverted"
       else
+        evidence=none
         verdict=UNVERIFIED
-        detail="the reverted run failed, but not visibly in the changed tests: it may be a build or environment failure rather than proof"
+        detail="the reverted run failed without naming the changed tests or reporting a failure count, so it may be a crash rather than a test failure"
       fi
     fi
   fi
@@ -251,6 +302,13 @@ n() { [ "$1" -eq 1 ] && echo "1 file" || echo "$1 files"; }
     printf '| tests changed | %s |\n' "$(n "$n_test")"
     [ "$with_rc" -ge 0 ] && printf '| suite with change | exit %s |\n' "$with_rc"
     [ "$without_rc" -ge 0 ] && printf '| suite with change reverted | exit %s |\n' "$without_rc"
+    [ "$evidence" != none ] && printf '| evidence | %s |\n' "$evidence"
+    if [ -n "$without_fail" ] && [ -n "$without_pass" ]; then
+      printf '| failures after revert | %s of %s |\n' \
+        "$without_fail" "$((without_pass + without_fail))"
+    elif [ -n "$without_fail" ]; then
+      printf '| failures after revert | %s |\n' "$without_fail"
+    fi
     printf '\n'
   fi
 
@@ -279,6 +337,7 @@ fi
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
     printf 'verdict=%s\n' "$verdict"
+    printf 'evidence=%s\n' "$evidence"
     if [ "$verdict" = COVERED ]; then
       printf 'tests-depend-on-change=true\n'
     else
