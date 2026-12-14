@@ -34,6 +34,7 @@ test_command=${INPUT_TEST_COMMAND:-}
 build_command=${INPUT_BUILD_COMMAND:-}
 test_re=${INPUT_TEST_PATHS:-}
 fail_on=${INPUT_FAIL_ON:-none}
+retries=${INPUT_RETRIES:-1}
 workdir=${INPUT_WORKING_DIRECTORY:-.}
 
 [ -n "$base" ] || { err "base-sha is required"; exit 2; }
@@ -41,6 +42,9 @@ workdir=${INPUT_WORKING_DIRECTORY:-.}
 case $fail_on in
   none|uncovered|any) ;;
   *) err "fail-on must be none, uncovered or any"; exit 2 ;;
+esac
+case $retries in
+  ""|*[!0-9]*) err "retries must be a whole number"; exit 2 ;;
 esac
 
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || { err "not inside a git repository"; exit 2; }
@@ -52,10 +56,16 @@ if ! git rev-parse --verify "$base^{commit}" >/dev/null 2>&1; then
 fi
 
 # Comparing against the merge base is the honest question: what would this
-# branch look like without its own changes? Falls back to base when the
-# history is too shallow to compute it.
-mb=$(git merge-base "$base" HEAD 2>/dev/null) || mb=$base
-[ -n "$mb" ] || mb=$base
+# branch look like without its own changes? A shallow clone cannot answer it,
+# and a silent fallback changes what is being compared, so say so.
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
+  warn "shallow clone: the comparison is only meaningful with fetch-depth: 0"
+fi
+mb=$(git merge-base "$base" HEAD 2>/dev/null) || mb=""
+if [ -z "$mb" ]; then
+  warn "could not compute a merge base with $base; comparing against that commit directly"
+  mb=$base
+fi
 
 run_dir=$repo/$workdir
 if [ ! -d "$run_dir" ]; then err "working-directory not found: $workdir"; exit 2; fi
@@ -198,9 +208,17 @@ elif [ "$n_src" -eq 0 ]; then
   verdict=SKIP
   detail="tests changed but no source changed"
 else
-  run_suite "$log_with"
-  with_rc=$RUN_RC
-  with_phase=$RUN_PHASE
+  # Retries exist so a single intermittent failure is not mistaken for
+  # evidence, in either direction.
+  attempt=0
+  while :; do
+    run_suite "$log_with"
+    with_rc=$RUN_RC
+    with_phase=$RUN_PHASE
+    [ "$with_rc" -eq 0 ] && break
+    [ "$attempt" -ge "$retries" ] && break
+    attempt=$((attempt + 1))
+  done
   parse_counts "$log_with"
   with_pass=$C_PASS
   with_fail=$C_FAIL
@@ -214,21 +232,40 @@ else
     fi
   else
     revert_sources
-    run_suite "$log_without"
-    without_rc=$RUN_RC
-    without_phase=$RUN_PHASE
+    attempt=0
+    while :; do
+      run_suite "$log_without"
+      without_rc=$RUN_RC
+      without_phase=$RUN_PHASE
+      [ "$without_rc" -eq 0 ] && break
+      [ "$attempt" -ge "$retries" ] && break
+      attempt=$((attempt + 1))
+    done
     restore_sources
     parse_counts "$log_without"
     without_pass=$C_PASS
     without_fail=$C_FAIL
 
     if [ "$without_rc" -eq 0 ]; then
-      verdict=UNCOVERED
-      detail="the suite still passes with the source change reverted: the new tests do not exercise it"
+      if [ "$attempt" -gt 0 ]; then
+        verdict=FLAKY
+        detail="the suite failed once without the change and passed on retry: the result is not deterministic, so it proves nothing"
+      else
+        verdict=UNCOVERED
+        detail="the suite still passes with the source change reverted: the new tests do not exercise it"
+      fi
     elif [ "$without_phase" = build ]; then
       verdict=UNVERIFIED
       detail="the build fails once the change is reverted, so the tests never ran; a build error is not proof"
     else
+      # A PR that *adds* the source file its tests import fails after the
+      # revert with nothing collected. That proves the tests need the file to
+      # exist, not that they exercise what it does.
+      import_hint=0
+      if grep -Eq 'ModuleNotFoundError|ImportError|No module named|Cannot find module|ERR_MODULE_NOT_FOUND|Cannot resolve module|error TS2307' "$log_without" 2>/dev/null; then
+        import_hint=1
+      fi
+
       # Strongest evidence: the failure names the test file the PR changed.
       tokens=""
       while IFS= read -r p; do
@@ -247,7 +284,11 @@ else
         esac
       done <<< "$test_list"
 
-      if printf '%s' "$tokens" | grep -v '^$' | grep -Fq -f - "$log_without"; then
+      if [ "$import_hint" -eq 1 ] && { [ -z "$without_pass" ] || [ "$without_pass" -eq 0 ]; }; then
+        evidence=none
+        verdict=UNVERIFIED
+        detail="the tests could not be collected once the change was reverted (import or module error), so nothing was exercised"
+      elif printf '%s' "$tokens" | grep -v '^$' | grep -Fq -f - "$log_without"; then
         evidence=named
         verdict=COVERED
         detail="the suite fails when the source change is reverted, and the failure names the changed tests"
@@ -355,7 +396,7 @@ case $fail_on in
     ;;
   any)
     case $verdict in
-      NO_TESTS|UNCOVERED|BROKEN|UNVERIFIED) do_fail=1 ;;
+      NO_TESTS|UNCOVERED|BROKEN|UNVERIFIED|FLAKY) do_fail=1 ;;
     esac
     ;;
 esac

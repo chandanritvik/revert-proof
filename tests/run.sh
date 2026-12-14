@@ -47,7 +47,7 @@ sha() { git -C "$1" rev-parse HEAD; }
 run() { # dir base command [extra env...]
   local d=$1 b=$2 c=$3
   shift 3
-  ( cd "$d" && env INPUT_BASE_SHA="$b" INPUT_TEST_COMMAND="$c" "$@" bash "$script" )
+  ( cd "$d" && env INPUT_BASE_SHA="$b" INPUT_TEST_COMMAND="$c" "$@" bash "$script" ) 2>&1
 }
 
 unittest_cmd='PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -t . -q'
@@ -242,6 +242,62 @@ expect "summary: fixture change proven by the failure count" "COVERED" "$out"
 expect "summary: evidence is labelled as a summary" "evidence | summary" "$out"
 expect "summary: reports the failure count" "failures after revert | 1 of 1" "$out"
 expect_clean "summary: working tree restored" "$d"
+
+# ------------------------------------------------------------ 11. flaky
+# A run that fails once and passes on retry must not be reported as proof.
+d=$(newrepo flaky)
+mkdir -p "$d/src"
+cat > "$d/flaky_tests.sh" <<'SH'
+#!/usr/bin/env bash
+n=$(cat .counter 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > .counter
+if [ $((n % 2)) -eq 0 ]; then echo "FAIL attempt $n"; exit 1; fi
+echo "PASS attempt $n"
+SH
+printf 'x = 1\n' > "$d/src/one.py"
+commit "$d" "a source file, and a runner that alternates"
+base=$(sha "$d")
+printf 'x = 2\n' > "$d/src/one.py"
+printf 'assert True\n' > "$d/behaviour_test.py"
+commit "$d" "change the source, add a test"
+rm -f "$d/.counter"
+out=$(run "$d" "$base" 'bash flaky_tests.sh')
+expect "flaky: retry turns a one-off failure into FLAKY" "FLAKY" "$out"
+if printf '%s' "$out" | grep -q "COVERED"; then fail "flaky: must not claim COVERED"; else pass "flaky: must not claim COVERED"; fi
+
+rm -f "$d/.counter"
+out=$(run "$d" "$base" 'bash flaky_tests.sh' INPUT_RETRIES=0)
+expect "flaky: retries=0 leaves the result unproven" "UNVERIFIED" "$out"
+
+rm -f "$d/.counter"
+out=$(run "$d" "$base" 'bash flaky_tests.sh' INPUT_FAIL_ON=any)
+if [ $? -eq 1 ]; then pass "flaky: fail-on=any fails the step"; else fail "flaky: fail-on=any fails the step"; fi
+
+# ------------------------------------------------------------ 12. added module
+# A PR that adds the module its tests import fails after the revert with
+# nothing collected. That is not evidence that the tests exercise the change.
+d=$(newrepo addedmodule)
+mkdir -p "$d/src" "$d/tests" && : > "$d/tests/__init__.py" && : > "$d/src/__init__.py"
+printf 'placeholder = True\n' > "$d/src/__init__.py"
+commit "$d" "package without the module"
+base=$(sha "$d")
+printf 'def add(a, b):\n    return a + b\n' > "$d/src/mathx.py"
+printf 'import unittest\nfrom src.mathx import add\n\n\nclass TestAdd(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n' > "$d/tests/test_math.py"
+commit "$d" "add the module and its test"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "added module: import failure is not proof" "UNVERIFIED" "$out"
+expect "added module: says why" "could not be collected" "$out"
+
+# ------------------------------------------------------------ 13. shallow clone
+d=$(newrepo shallow)
+printf 'x = 1\n' > "$d/one.py"
+commit "$d" "one"
+printf 'x = 2\n' > "$d/one.py"
+commit "$d" "two"
+git clone -q --depth 1 "file://$d" "$work/shallow-clone"
+out=$(run "$work/shallow-clone" "$(sha "$work/shallow-clone")" "$unittest_cmd")
+expect "shallow: warns that the comparison is degraded" "shallow clone" "$out"
 
 # ------------------------------------------------------------ summary
 printf '\n%d passed, %d failed\n' "$ok" "$bad"

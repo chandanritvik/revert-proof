@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — 2026-12-14
+
+- `retries` (default 1): a failing run is retried before it is treated as evidence. A failure that passes on retry is reported as the new `FLAKY` verdict, not as proof.
+- A PR that adds the module its tests import no longer reads as `COVERED`: when the reverted run collects nothing and shows an import or module error, the result is `UNVERIFIED`.
+- `merge_group` base commits are accepted, so the check can run in a merge queue.
+- Shallow clones and a missing merge base now warn instead of silently comparing against a different commit.
+- The `smoke` workflow now asserts the wrapper's verdict on four fixtures (`COVERED`, `BROKEN`, `UNCOVERED`, `NO_TESTS`) rather than one.
+
 ## 0.1.0 — 2026-12-14
 
 First numbered version.

@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ""
   base-sha:
-    description: Commit to compare against and revert to. Defaults to the pull request's base commit.
+    description: Commit to compare against and revert to. Defaults to the pull request's base commit (or the merge queue base).
     required: false
     default: ""
   test-paths:
@@ -26,6 +26,10 @@ inputs:
     description: "When to fail the step: none (report only), uncovered, or any."
     required: false
     default: none
+  retries:
+    description: "Extra attempts for a failing run, so a single intermittent failure is not read as evidence."
+    required: false
+    default: "1"
   working-directory:
     description: Directory to run the test and build commands in, relative to the repository root.
     required: false
@@ -33,7 +37,7 @@ inputs:
 
 outputs:
   verdict:
-    description: COVERED, UNCOVERED, NO_TESTS, BROKEN, UNVERIFIED or SKIP.
+    description: COVERED, UNCOVERED, NO_TESTS, BROKEN, UNVERIFIED, FLAKY or SKIP.
     value: ${{ steps.check.outputs.verdict }}
   evidence:
     description: What justified a COVERED verdict — named, summary, or none.
@@ -48,10 +52,11 @@ runs:
     - id: check
       shell: bash
       env:
-        INPUT_BASE_SHA: ${{ inputs.base-sha || github.event.pull_request.base.sha }}
+        INPUT_BASE_SHA: ${{ inputs.base-sha || github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         INPUT_TEST_COMMAND: ${{ inputs.test-command }}
         INPUT_BUILD_COMMAND: ${{ inputs.build-command }}
         INPUT_TEST_PATHS: ${{ inputs.test-paths }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_RETRIES: ${{ inputs.retries }}
         INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: bash "${{ github.action_path }}/scripts/revert-proof.sh"

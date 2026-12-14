@@ -1,18 +1,40 @@
 name: smoke
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   wrapper:
+    # The local unit tests exercise the script. This exercises action.yml:
+    # input mapping, action_path, the outputs, and the composite wrapper.
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [covered, broken, uncovered, no-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: ./
+      - name: Build a PR-shaped fixture
+        id: fixture
+        run: bash tests/wrapper-setup.sh "${{ matrix.case }}"
+
+      - name: Run the action
+        id: check
+        uses: ./
         with:
-          test-command: bash tests/formats.sh
+          test-command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s smoke/tests -t smoke -q
+          base-sha: ${{ steps.fixture.outputs.base }}
+
+      - name: Assert the verdict
+        run: |
+          expected="$(bash tests/wrapper-expect.sh "${{ matrix.case }}")"
+          actual="${{ steps.check.outputs.verdict }}"
+          echo "case=${{ matrix.case }} expected=$expected actual=$actual"
+          test "$actual" = "$expected"
