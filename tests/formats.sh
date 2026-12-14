@@ -22,8 +22,8 @@ check() { # name pass fail
     printf 'ok   %s\n' "$1"
     ok=$((ok + 1))
   else
-    printf 'FAIL %s — expected pass=%s fail=%s, got pass=%s fail=%s\n' \
-      "$1" "$2" "$3" "${C_PASS:-<empty>}" "${C_FAIL:-<empty>}"
+    printf '%s: FAIL %s — expected pass=%s fail=%s, got pass=%s fail=%s\n' \
+      "${0##*/}" "$1" "$2" "$3" "${C_PASS:-<empty>}" "${C_FAIL:-<empty>}"
     bad=$((bad + 1))
   fi
 }
