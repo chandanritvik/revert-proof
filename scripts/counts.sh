@@ -74,4 +74,11 @@ parse_counts() {
     v=$(count_of '[0-9]+ examples?' "$line"); [ -n "$v" ] && [ -z "$C_PASS" ] && C_PASS=$v
     v=$(count_of '[0-9]+ failures?' "$line"); [ -n "$v" ] && [ -z "$C_FAIL" ] && C_FAIL=$v
   fi
+
+  # cargo test: "test result: FAILED. 3 passed; 1 failed; 0 ignored"
+  line=$(grep -E 'test result: (ok|FAILED)\.' "$log" 2>/dev/null | tail -1)
+  if [ -n "$line" ]; then
+    v=$(count_of '[0-9]+ passed' "$line"); [ -n "$v" ] && [ -z "$C_PASS" ] && C_PASS=$v
+    v=$(count_of '[0-9]+ failed' "$line"); [ -n "$v" ] && [ -z "$C_FAIL" ] && C_FAIL=$v
+  fi
 }

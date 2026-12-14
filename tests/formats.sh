@@ -99,5 +99,20 @@ EOF
 )"
 check "unrecognised output reports no counts" "" ""
 
+parse_counts "$(log cargo <<'EOF'
+running 4 tests
+test add ... ok
+test sub ... FAILED
+
+failures:
+
+---- sub stdout ----
+thread 'sub' panicked at 'assertion failed'
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
+EOF
+)"
+check "cargo test summary" 3 1
+
 printf '\n%d passed, %d failed\n' "$ok" "$bad"
 [ "$bad" -eq 0 ]
