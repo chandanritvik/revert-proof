@@ -7,7 +7,7 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-script=$here/scripts/fails-without-fix.sh
+script=$here/scripts/revert-proof.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

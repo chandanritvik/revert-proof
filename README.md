@@ -1,4 +1,4 @@
-# fails-without-fix
+# revert-proof
 
 A GitHub Action that answers one question about a pull request:
 
@@ -36,7 +36,7 @@ Summary counts are read from TAP (`# pass` / `# fail`), Jest and Vitest (`Tests:
 ## Usage
 
 ```yaml
-name: fails-without-fix
+name: revert-proof
 on: pull_request
 
 permissions:
@@ -57,7 +57,7 @@ jobs:
 
       - run: npm ci
 
-      - uses: chandanritvik/fails-without-fix@v1
+      - uses: chandanritvik/revert-proof@v1
         with:
           test-command: npm test
           # fail-on: uncovered
@@ -111,7 +111,7 @@ Because it mutates the working tree while running, do not run it concurrently wi
 A sample report:
 
 ```
-### fails-without-fix
+### revert-proof
 
 **COVERED** — the suite reports failing tests after the source change is reverted
 

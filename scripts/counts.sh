@@ -2,7 +2,7 @@
 #
 # counts.sh — extract "how many tests passed / failed" from common test output.
 #
-# Sourced by fails-without-fix.sh and by tests/formats.sh. Kept separate so the
+# Sourced by revert-proof.sh and by tests/formats.sh. Kept separate so the
 # parsers can be tested directly, without building throwaway repositories for
 # every framework's summary format.
 #

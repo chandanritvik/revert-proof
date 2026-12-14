@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# fails-without-fix
+# revert-proof
 #
 # Proves one narrow property of a pull request: that the tests it adds or
 # changes actually fail when the change under test is removed.
@@ -293,7 +293,7 @@ fi
 n() { [ "$1" -eq 1 ] && echo "1 file" || echo "$1 files"; }
 
 {
-  printf '### fails-without-fix\n\n'
+  printf '### revert-proof\n\n'
   printf '**%s** — %s\n\n' "$verdict" "$detail"
 
   if [ "$n_src" -gt 0 ] || [ "$n_test" -gt 0 ]; then

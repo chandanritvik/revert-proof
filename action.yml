@@ -1,4 +1,4 @@
-name: fails-without-fix
+name: revert-proof
 description: >-
   Check that the tests a pull request adds or changes actually fail when its
   source change is reverted. Reports evidence; fails CI only if you ask it to.
@@ -54,4 +54,4 @@ runs:
         INPUT_TEST_PATHS: ${{ inputs.test-paths }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
-      run: bash "${{ github.action_path }}/scripts/fails-without-fix.sh"
+      run: bash "${{ github.action_path }}/scripts/revert-proof.sh"

@@ -1,4 +1,4 @@
-name: fails-without-fix
+name: revert-proof
 on:
   pull_request:
 
@@ -20,7 +20,7 @@ jobs:
 
       - run: npm ci
 
-      - uses: your-org/fails-without-fix@v1
+      - uses: your-org/revert-proof@v1
         with:
           test-command: npm test
           # fail-on: uncovered
