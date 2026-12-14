@@ -8,6 +8,8 @@ Review time is dominated by re-deriving what the author asserted. This turns one
 
 It is a small, readable shell script. You can read the whole thing in a couple of minutes before putting it in your CI, which is the point.
 
+![revert-proof checking a pull request](https://raw.githubusercontent.com/chandanritvik/revert-proof/main/demo.gif)
+
 ## Where it fits
 
 There is no model in the loop. It does not read the diff, guess intent, or hold an opinion about style: it runs the suite twice and compares. So it cannot invent a finding, and it cannot be argued with — but it also cannot tell you the change is correct, only that the tests depend on it.
