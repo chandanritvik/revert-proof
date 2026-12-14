@@ -8,6 +8,12 @@ Review time is dominated by re-deriving what the author asserted. This turns one
 
 It is a small, readable shell script. You can read the whole thing in a couple of minutes before putting it in your CI, which is the point.
 
+## Where it fits
+
+There is no model in the loop. It does not read the diff, guess intent, or hold an opinion about style: it runs the suite twice and compares. So it cannot invent a finding, and it cannot be argued with — but it also cannot tell you the change is correct, only that the tests depend on it.
+
+That makes it complementary to AI review bots rather than a competitor. They comment on what the diff looks like; this reports on what the suite does. It never comments on the pull request, adds no notification noise, needs no network round trip, and asks for no permission beyond `contents: read`.
+
 ## Verdicts
 
 | Verdict | Meaning |
