@@ -113,6 +113,10 @@ bash tests/run.sh
 
 Creates throwaway repositories in a temp directory and asserts every verdict, both `fail-on` modes, the lockfile/version notes, the restore guarantee, and the dirty-tree refusal. 18 checks. Shell code is written for bash 3.2 so it also runs on a stock macOS shell.
 
+## Status and maintenance
+
+Maintained by one person, with no SLA. `v1` is a moving tag; releases are cut as `v1.x.y`. If it stops being maintained it will be archived with a notice rather than left to rot, because an action referenced from someone else's workflow is a supply-chain dependency.
+
 ## Licence
 
 MIT.
