@@ -66,7 +66,7 @@ jobs:
 
       - run: npm ci
 
-      - uses: chandanritvik/revert-proof@v0.2.1
+      - uses: chandanritvik/revert-proof@v0.2
         with:
           test-command: npm test
           # fail-on: uncovered
@@ -161,7 +161,7 @@ bash tests/formats.sh  # failure-count parsers, 9 checks
 
 ## Status and maintenance
 
-Maintained by one person, with no SLA. Pin an exact tag (currently `v0.2.1`); there is no moving `v1` yet, because a moving major tag promises interface stability that a tool this young has not earned. If it stops being maintained it will be archived with a notice rather than left to rot, because an action referenced from someone else's workflow is a supply-chain dependency.
+Maintained by one person, with no SLA. Pin `v0.2`, which moves within the 0.2 line; exact tags are published too (`v0.2.3` and earlier). There is no moving `v1`: a major tag promises interface stability that a tool this young has not earned. If it stops being maintained it will be archived with a notice rather than left to rot, because an action referenced from someone else's workflow is a supply-chain dependency.
 
 ## Licence
 

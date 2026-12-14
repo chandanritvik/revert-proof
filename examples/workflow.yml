@@ -20,7 +20,7 @@ jobs:
 
       - run: npm ci
 
-      - uses: your-org/revert-proof@v0.1.0
+      - uses: your-org/revert-proof@v0.2
         with:
           test-command: npm test
           # fail-on: uncovered
