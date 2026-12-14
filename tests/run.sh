@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+#
+# tests/run.sh — exercises every verdict path against throwaway repositories.
+#
+# Bash 3.2 compatible on purpose: it has to run on a stock macOS shell.
+
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+script=$here/scripts/fails-without-fix.sh
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+ok=0
+bad=0
+
+pass() { printf 'ok   %s\n' "$1"; ok=$((ok + 1)); }
+fail() { printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); }
+
+expect() { # name needle haystack
+  if printf '%s' "$3" | grep -q -- "$2"; then pass "$1"; else
+    fail "$1"
+    printf '     expected to find: %s\n' "$2"
+    printf '%s\n' "$3" | sed 's/^/     | /'
+  fi
+}
+
+expect_clean() { # name dir
+  if [ -z "$(git -C "$2" status --porcelain --untracked-files=no)" ]; then pass "$1"; else
+    fail "$1"
+    git -C "$2" status --short | sed 's/^/     | /'
+  fi
+}
+
+newrepo() {
+  local d=$work/$1
+  mkdir -p "$d"
+  git -C "$d" init -q -b main
+  git -C "$d" config user.email test@example.com
+  git -C "$d" config user.name test
+  echo "$d"
+}
+
+commit() { git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
+sha() { git -C "$1" rev-parse HEAD; }
+
+run() { # dir base command [extra env...]
+  local d=$1 b=$2 c=$3
+  shift 3
+  ( cd "$d" && env INPUT_BASE_SHA="$b" INPUT_TEST_COMMAND="$c" "$@" bash "$script" )
+}
+
+unittest_cmd='python3 -m unittest discover -s tests -t . -q'
+
+# ------------------------------------------------------------ 1. covered
+d=$(newrepo covered)
+mkdir -p "$d/src" "$d/tests" && : > "$d/tests/__init__.py"
+printf 'def add(a, b):\n    return a - b\n' > "$d/src/mathx.py"
+commit "$d" "buggy add"
+base=$(sha "$d")
+printf 'def add(a, b):\n    return a + b\n' > "$d/src/mathx.py"
+printf 'import unittest\nfrom src.mathx import add\n\n\nclass TestAdd(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n' > "$d/tests/test_math.py"
+commit "$d" "fix add and cover it"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "covered: verdict is COVERED" "COVERED" "$out"
+expect "covered: names the reverted run" "suite with change reverted | exit" "$out"
+expect_clean "covered: working tree restored" "$d"
+
+# ------------------------------------------------------------ 2. uncovered
+d=$(newrepo uncovered)
+mkdir -p "$d/src" "$d/tests" && : > "$d/tests/__init__.py"
+printf 'def add(a, b):\n    return a + b\n\n\ndef unused(a, b):\n    return a + b\n' > "$d/src/mathx.py"
+commit "$d" "broken add"
+base=$(sha "$d")
+printf 'def add(a, b):\n    return a + b\n\n\ndef unused(a, b):\n    return b + a\n' > "$d/src/mathx.py"
+printf 'import unittest\n\n\nclass TestNothing(unittest.TestCase):\n    def test_always_true(self):\n        self.assertTrue(True)\n' > "$d/tests/test_math.py"
+commit "$d" "change a helper, add a test that asserts nothing"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "uncovered: verdict is UNCOVERED" "UNCOVERED" "$out"
+expect_clean "uncovered: working tree restored" "$d"
+
+out=$(run "$d" "$base" "$unittest_cmd")
+if [ $? -eq 0 ]; then pass "uncovered: default fail-on does not fail the step"; else fail "uncovered: default fail-on does not fail the step"; fi
+
+out=$(run "$d" "$base" "$unittest_cmd" INPUT_FAIL_ON=uncovered)
+if [ $? -eq 1 ]; then pass "uncovered: fail-on=uncovered fails the step"; else fail "uncovered: fail-on=uncovered fails the step"; fi
+
+# ------------------------------------------------------------ 3. no tests
+d=$(newrepo notests)
+mkdir -p "$d/src"
+printf 'def add(a, b):\n    return a - b\n' > "$d/src/mathx.py"
+commit "$d" "buggy add"
+base=$(sha "$d")
+printf 'def add(a, b):\n    return a + b\n' > "$d/src/mathx.py"
+commit "$d" "fix without a test"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "no-tests: verdict is NO_TESTS" "NO_TESTS" "$out"
+
+out=$(run "$d" "$base" "$unittest_cmd" INPUT_FAIL_ON=any)
+if [ $? -eq 1 ]; then pass "no-tests: fail-on=any fails the step"; else fail "no-tests: fail-on=any fails the step"; fi
+
+# ------------------------------------------------------------ 4. broken
+d=$(newrepo broken)
+mkdir -p "$d/src" "$d/tests" && : > "$d/tests/__init__.py"
+printf 'def add(a, b):\n    return a - b\n' > "$d/src/mathx.py"
+commit "$d" "buggy add"
+base=$(sha "$d")
+printf 'def add(a, b):\n    return a + b\n' > "$d/src/mathx.py"
+printf 'import unittest\nfrom src.mathx import add\n\n\nclass TestAdd(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 9)\n' > "$d/tests/test_math.py"
+commit "$d" "wrong expectation"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "broken: verdict is BROKEN" "BROKEN" "$out"
+
+# ------------------------------------------------------------ 5. unverified
+d=$(newrepo unverified)
+mkdir -p "$d/src" "$d/tests" && : > "$d/tests/__init__.py"
+printf 'def add(a, b):\nreturn a + b\n' > "$d/src/mathx.py"
+commit "$d" "syntax error"
+base=$(sha "$d")
+printf 'def add(a, b):\n    return a + b\n' > "$d/src/mathx.py"
+printf 'import unittest\nfrom src.mathx import add\n\n\nclass TestAdd(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n' > "$d/tests/test_math.py"
+commit "$d" "fix syntax and cover it"
+out=$(run "$d" "$base" "$unittest_cmd" INPUT_BUILD_COMMAND='python3 -c "import src.mathx"')
+expect "unverified: verdict is UNVERIFIED" "UNVERIFIED" "$out"
+expect_clean "unverified: working tree restored" "$d"
+
+# ------------------------------------------------------------ 6. skip
+d=$(newrepo skipdocs)
+printf 'hello\n' > "$d/README.md"
+git -C "$d" add -A && git -C "$d" commit -qm "readme"
+base=$(sha "$d")
+printf 'hello world\n' > "$d/README.md"
+commit "$d" "docs only"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "skip: verdict is SKIP" "SKIP" "$out"
+
+# ------------------------------------------------------------ 7. side notes
+d=$(newrepo meta)
+printf '{\n  "name": "x",\n  "version": "1.0.0"\n}\n' > "$d/package.json"
+git -C "$d" add -A && git -C "$d" commit -qm "manifest"
+base=$(sha "$d")
+printf '{\n  "name": "x",\n  "version": "1.1.0"\n}\n' > "$d/package.json"
+printf '{}\n' > "$d/package-lock.json"
+commit "$d" "bump everything"
+out=$(run "$d" "$base" "$unittest_cmd")
+expect "meta: report lists the lock file" "package-lock.json" "$out"
+expect "meta: report flags the version bump" "bumped in" "$out"
+expect "meta: does not invent a source change" "SKIP" "$out"
+
+# ------------------------------------------------------------ 8. dirty tree
+d=$(newrepo dirty)
+mkdir -p "$d/src"
+printf 'x = 1\n' > "$d/src/x.py"
+commit "$d" "one"
+base=$(sha "$d")
+printf 'x = 2\n' > "$d/src/x.py"
+commit "$d" "two"
+printf 'scratch\n' > "$d/scratch.txt"
+printf 'x = 2\n\n# uncommitted edit\n' > "$d/src/x.py"
+run "$d" "$base" "$unittest_cmd" >/dev/null 2>&1
+if [ $? -eq 2 ]; then pass "dirty: refuses to rewrite an unclean tree"; else fail "dirty: refuses to rewrite an unclean tree"; fi
+
+# ------------------------------------------------------------ summary
+printf '\n%d passed, %d failed\n' "$ok" "$bad"
+[ "$bad" -eq 0 ]

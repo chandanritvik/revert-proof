@@ -1,0 +1,26 @@
+name: fails-without-fix
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 is required: the check compares against the merge base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+
+      - uses: your-org/fails-without-fix@v1
+        with:
+          test-command: npm test
+          # fail-on: uncovered

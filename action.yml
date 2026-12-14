@@ -1,0 +1,54 @@
+name: fails-without-fix
+description: >-
+  Check that the tests a pull request adds or changes actually fail when its
+  source change is reverted. Reports evidence; fails CI only if you ask it to.
+branding:
+  icon: shield
+  color: gray
+
+inputs:
+  test-command:
+    description: Command that runs the project's test suite, for example "npm test" or "pytest -q".
+    required: true
+  build-command:
+    description: Command run before each test run when the project bundles or compiles. Empty by default.
+    required: false
+    default: ""
+  base-sha:
+    description: Commit to compare against and revert to. Defaults to the pull request's base commit.
+    required: false
+    default: ""
+  test-paths:
+    description: Extended regular expression matching test file paths, replacing the built-in list.
+    required: false
+    default: ""
+  fail-on:
+    description: "When to fail the step: none (report only), uncovered, or any."
+    required: false
+    default: none
+  working-directory:
+    description: Directory to run the test and build commands in, relative to the repository root.
+    required: false
+    default: .
+
+outputs:
+  verdict:
+    description: COVERED, UNCOVERED, NO_TESTS, BROKEN, UNVERIFIED or SKIP.
+    value: ${{ steps.check.outputs.verdict }}
+  tests-depend-on-change:
+    description: "true only when the verdict is COVERED."
+    value: ${{ steps.check.outputs.tests-depend-on-change }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        INPUT_BASE_SHA: ${{ inputs.base-sha || github.event.pull_request.base.sha }}
+        INPUT_TEST_COMMAND: ${{ inputs.test-command }}
+        INPUT_BUILD_COMMAND: ${{ inputs.build-command }}
+        INPUT_TEST_PATHS: ${{ inputs.test-paths }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      run: bash "${{ github.action_path }}/scripts/fails-without-fix.sh"
