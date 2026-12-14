@@ -106,7 +106,8 @@ Because it mutates the working tree while running, do not run it concurrently wi
 - **Fixture harness:** `tests/run.sh` — 23 checks covering every verdict, both `fail-on` modes, the side notes, the restore guarantee, the dirty-tree refusal, the generic-filename guard, and a fixture-driven suite verified by counts alone.
 - **Parser harness:** `tests/formats.sh` — 9 checks over the failure-count formats of TAP, pytest, Jest, unittest, Mocha, Go test and RSpec, plus build-error and unrecognised output.
 - **Both run in CI** on Linux and macOS, which is also the portability check: macOS ships bash 3.2, so it exercises the older shell target.
-- **A real pull request:** a fix whose suite is data-driven (an HTML case table). With the change: 318 tests pass. Source reverted: 4 fail. Verdict `COVERED`, evidence `summary`, reported as `4 of 318`. Before the count parser existed, the same run produced `UNVERIFIED` — the runner prints case names, not the changed file.
+- **The wrapper itself:** on 2026-12-14 the action was invoked as `uses: ./` in a real `pull_request` on this repository. Verdict `COVERED`, evidence `named`, reverted run exiting 1. The `smoke` workflow repeats that on every pull request here, so the packaging is exercised rather than assumed.
+- **A real pull request elsewhere:** a fix whose suite is data-driven (an HTML case table). With the change: 318 tests pass. Source reverted: 4 fail. Verdict `COVERED`, evidence `summary`, reported as `4 of 318`. Before the count parser existed, the same run produced `UNVERIFIED` — the runner prints case names, not the changed file.
 
 A sample report:
 
@@ -145,7 +146,7 @@ bash tests/run.sh      # verdict logic, end to end, 23 checks
 bash tests/formats.sh  # failure-count parsers, 9 checks
 ```
 
-`tests/run.sh` creates throwaway repositories in a temp directory. `tests/formats.sh` feeds sample logs straight to `scripts/counts.sh`, so the summary formats can be covered without a fake repository each. Shell code is written for bash 3.2 and CI runs it on macOS as well as Linux.
+`tests/run.sh` creates throwaway repositories in a temp directory, and `.github/workflows/smoke.yml` runs the action against this repository's own suite on every pull request. `tests/formats.sh` feeds sample logs straight to `scripts/counts.sh`, so the summary formats can be covered without a fake repository each. Shell code is written for bash 3.2 and CI runs it on macOS as well as Linux.
 
 ## Status and maintenance
 
