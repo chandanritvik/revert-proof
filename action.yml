@@ -1,7 +1,7 @@
 name: revert-proof
 description: >-
-  Check that the tests a pull request adds or changes actually fail when its
-  source change is reverted. Reports evidence; fails CI only if you ask it to.
+  Proves a pull request's tests fail when its source change is reverted, and labels the evidence.
+author: chandanritvik
 branding:
   icon: shield
   color: gray
